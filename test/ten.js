@@ -37,12 +37,12 @@ const LAZY={站著不動:()=>()=>({}),躲在角落:()=>v=>({mx:-1,my:1}),一直�
 function play(G,mv,choose,r){let wait=0;G.on(e=>{if(e.type==='choiceOpen')wait=.6+r()*.8});
  for(let k=0;k<60*900;k++){const v=G.view();if(v.phase==='win'||v.phase==='lose')break;if(v.phase==='choose'&&v.phaseT>=wait){G.choose(choose());G.confirm()}G.step(1/60,v.phase==='battle'?mv(v):{})}return G.result()}
 function one(i){const lazy=i>=TEN.length,nm=lazy?Object.keys(LAZY)[i-TEN.length]:0,[name,sk,bot,hab,desc]=lazy?[nm,'—','完全隨機',1,'亂選']:TEN[i];
- const o={i,name,sk,desc,lazy,win:Array(GAMES).fill(0),hit:[0,0],t:0,picks:0,db:0,dm:0,kd:0,kg:0,heal:0,bt:0,left:0,wins:0};
+ const o={i,name,sk,desc,lazy,win:Array(GAMES).fill(0),hit:[0,0],gh:Array.from({length:GAMES},()=>[0,0]),t:0,picks:0,db:0,dm:0,kd:0,kg:0,heal:0,bt:0,left:0,wins:0};
  for(let s=0;s<N;s++){const r=mul(s*7919+i*131+13),br=mul(s*104729+i*17+7),brain=new Brain(br),H=[];let last=null;
   if(process.env.CTRL){const f=brain.predict.bind(brain);brain.predict=x=>{const p=f(x);p.top=[0,1,2,3].map(a=>[br(),a]).sort((a,b)=>a[0]-b[0]).map(v=>v[1]);return p}} // 對照：AI 改成亂猜
-  for(let g=0;g<GAMES;g++){const G=createGame({brain,rng:br,cfg:OV,mode:process.env.MODE||'hard'});G.on(e=>{if(e.type==='reveal'&&!e.timeout){last=e;H.push(e.choice)}});let bt=0;
+  for(let g=0;g<GAMES;g++){if(process.env.CLEAR){brain.reset()}const G=createGame({brain,rng:br,cfg:OV,mode:process.env.MODE||'hard'});G.on(e=>{if(e.type==='reveal'&&!e.timeout){last=e;H.push(e.choice)}});let bt=0;
    const mv=lazy?LAZY[nm]():mover(SKILL[sk],r),R=play(G,v=>{bt++;return mv(v)},()=>r()<hab?BOTS[bot](H,last,r):r()*4|0,r);
-   if(R.win){o.win[g]++;o.wins++;o.left+=R.hp}o.hit[0]+=R.two[0];o.hit[1]+=R.two[1];o.t+=R.t;o.picks+=R.picks;o.db+=R.dmgBullet;o.dm+=R.dmgMind;if(R.kits){o.kd+=R.kits[0];o.kg+=R.kits[1];o.heal+=R.healed}o.bt+=bt/60}}
+   if(R.win){o.win[g]++;o.wins++;o.left+=R.hp}o.gh[g][0]+=R.two[0];o.gh[g][1]+=R.two[1];o.hit[0]+=R.two[0];o.hit[1]+=R.two[1];o.t+=R.t;o.picks+=R.picks;o.db+=R.dmgBullet;o.dm+=R.dmgMind;if(R.kits){o.kd+=R.kits[0];o.kg+=R.kits[1];o.heal+=R.healed}o.bt+=bt/60}}
  return o}
 const {fork}=require('child_process');
 if(process.env.TEN){process.send(one(+process.env.TEN),()=>process.exit())}
@@ -52,4 +52,5 @@ else{const M=TEN.length+4,res=[];let i=0;const next=()=>{if(i>=M)return;const j=
   for(const o of res){if(!o.lazy){sum+=o.wins/n;o.win.forEach((w,g)=>by[g]+=w/N)}
    console.log(o.name,o.sk,o.desc,'| 過關',q(o.wins/n),o.win.map(w=>q(w/N)).join('/'),'| 被猜中',q(o.hit[0]/o.hit[1]),'| 每分鐘中彈',(o.db/createGame({cfg:OV,mode:process.env.MODE||'hard'}).cfg.bulletDmg/o.bt*60).toFixed(1),'| 秒',(o.t/n).toFixed(0),'題',(o.picks/n).toFixed(1),'彈傷',(o.db/n).toFixed(0),'讀心傷',(o.dm/n).toFixed(0),'血包',(o.kg/n).toFixed(1)+'/'+(o.kd/n).toFixed(1),'補',(o.heal/n).toFixed(0),'贏時剩血',o.wins?(o.left/o.wins).toFixed(0):'—')}
   console.log('平均 10 人過關',(sum).toFixed(1),'人；各局',by.map(x=>x.toFixed(1)).join(' / '));
-  if(process.env.SAVE)fs.writeFileSync(path.resolve(__dirname,''+(process.env.MODE==='easy'?'ten-results-easy.json':'ten-results.json')+''),JSON.stringify({N,GAMES,cfg:createGame({cfg:OV,mode:process.env.MODE||'hard'}).cfg,res,sum,by},null,1))}}
+  const P=res.filter(o=>!o.lazy);console.log('各局平均識破率',by.map((x,g)=>q(P.reduce((a,o)=>a+o.gh[g][0]/o.gh[g][1],0)/P.length)).join(' / '));
+  if(process.env.SAVE&&GAMES===3)fs.writeFileSync(path.resolve(__dirname,''+(process.env.MODE==='easy'?'ten-results-easy.json':'ten-results.json')+''),JSON.stringify({N,GAMES,cfg:createGame({cfg:OV,mode:process.env.MODE||'hard'}).cfg,res,sum,by},null,1))}}

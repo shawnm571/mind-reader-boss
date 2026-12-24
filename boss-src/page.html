@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>讀心哨兵：打魔王</title>
+<meta name="claude:search" content="3D 瀏覽器小遊戲：躲開魔王的子彈，再於岩漿上的四個鐵籠中選一個躲進去，騙過會學習玩家習慣的 AI 並反擊。深色科幻風格，用鍵盤或觸控操作。也可稱為讀心遊戲、打魔王、彈幕閃避、AI 預測遊戲。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* 配色：冰藍＝玩家、淡紫＝讀心之眼、熔岩橘＝行動與危險；數字用等寬數字字型，全部使用系統內建字型 */
+:root{color-scheme:dark;--ink:#f4eff2;--soft:#c5b9c4;--line:#ffffff24;--deep:#0d080f;--panel:#170f18;--me:#8be4ff;--eye:#dba4ff;--lava:#ff8f45;--num:"Bahnschrift","DIN Alternate","Segoe UI",sans-serif}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--deep);color:var(--ink);font:16px/1.65 "Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif}
+canvas{touch-action:none;position:fixed;inset:0;width:100%;height:100%;display:block}.play #gl{transition:transform .9s cubic-bezier(.2,.8,.2,1)}
+.num{font-family:var(--num);font-variant-numeric:tabular-nums}
+/* 遊戲中的資訊 */
+.hud{position:fixed;pointer-events:none;opacity:0;transition:opacity .3s;text-shadow:0 1px 3px #000,0 0 10px #0009}.play .hud{opacity:1}
+.bar{position:relative;height:8px;background:#0b0610cc;box-shadow:0 0 0 1px #ffffff40;overflow:hidden}
+.bar i{position:absolute;left:0;top:0;height:100%;width:100%;background:var(--eye);transition:width .3s}
+#bossHud{top:18px;left:50%;width:min(600px,calc(100vw - 32px));transform:translateX(-50%)}
+#bossHud .row,#round{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#bossHud .row{font-size:17px;font-weight:bold;letter-spacing:.12em;margin-bottom:5px}#bossHud .row span{font-size:14px;font-weight:normal;letter-spacing:.04em;color:var(--soft)}
+#bossHud .bar::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent calc(33% - 1px),#0b0610 calc(33% - 1px) calc(33% + 1px),transparent calc(33% + 1px) calc(66% - 1px),#0b0610 calc(66% - 1px) calc(66% + 1px),transparent calc(66% + 1px))}
+#me{left:max(24px,env(safe-area-inset-left));bottom:22px;width:min(300px,44vw)}
+#me .row{display:flex;align-items:baseline;gap:8px;font-size:15px;color:var(--soft)}#hpNum{font:bold 38px/1 var(--num);color:var(--ink)}#hpMax{font:17px var(--num)}#streak{margin-left:auto;color:var(--me);font-weight:bold}
+#me .bar{height:14px;margin:7px 0 9px}#me .bar i{background:var(--me);transition:width .1s}#me .bar i.lag{background:#fff;transition:width .5s .35s}
+#charge{display:inline-flex;gap:7px;margin-left:4px;align-self:center}#charge i{width:11px;height:11px;transform:rotate(45deg);border:1.5px solid #ffd77a}#charge i.on{background:#ffd77a;box-shadow:0 0 8px #ffd77a}
+#me.low #hpNum{color:#ff7d6b}#me.hit .bar{animation:hit .45s}#head.hit{animation:hit .45s}@keyframes hit{0%,50%{box-shadow:0 0 0 4px #ff5f4a}100%{box-shadow:0 0 0 1px #ffffff40}}
+#ai{right:max(24px,env(safe-area-inset-right));bottom:22px;text-align:right;font-size:15px;color:var(--soft)}#acc b{font:bold 26px/1.2 var(--num);color:var(--eye);margin-left:8px}
+.pips{display:flex;gap:4px;flex-wrap:wrap}#strip{justify-content:flex-end;margin-top:6px}
+.pips i{font-style:normal;width:26px;height:26px;display:grid;place-items:center;font-weight:bold;font-size:15px;line-height:1;text-shadow:none;border:1.5px solid var(--me);color:var(--me);background:#0b0610b3}.pips i.bad{background:var(--eye);border-color:var(--eye);color:#24102f}
+.play.mind #ai{opacity:0}
+#head{position:fixed;left:0;top:0;width:72px;height:7px;background:#0b0610;box-shadow:0 0 0 1px #ffffffb3;pointer-events:none}
+#head i{position:absolute;left:0;top:0;height:100%;transition:width .1s}#head i.lag{background:#fff;transition:width .5s .35s}
+#head b{position:absolute;left:50%;bottom:10px;font:bold 26px var(--num);color:#ff7d6b;text-shadow:0 0 4px #000,0 2px 3px #000;animation:up .9s forwards}#head b.up{color:#8dffb8}@keyframes up{to{transform:translateY(-38px);opacity:0}}
+/* 讀心空間 */
+#scrim{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .4s;background:linear-gradient(#0d080fe6,#0d080f8c 13%,#0d080f00 24%,#0d080f00 84%,#0d080fe6)}.play.mind #scrim{opacity:1}
+#mindHud{position:fixed;top:66px;left:50%;width:min(600px,calc(100vw - 32px));transform:translateX(-50%);pointer-events:none;text-shadow:0 1px 3px #000,0 0 8px #000;opacity:0}.play.mind #mindHud{opacity:1;transition:opacity .3s}
+#timer{height:4px;background:#ffffff26;margin-bottom:6px}#timer i{display:block;height:100%;background:var(--lava)}#timer.idle{visibility:hidden}
+#round{font-size:15px;color:var(--soft)}#hint{font-size:18px;color:var(--ink);font-weight:bold;text-align:right}
+#seal{left:16px;right:16px;bottom:14px;text-align:center;font-size:13px;color:var(--soft);overflow-wrap:anywhere}.play #seal{opacity:0}.play.mind #seal{opacity:1}
+#keys{position:fixed;inset:0;pointer-events:none}#keys span{position:absolute;left:0;top:0;display:flex;gap:7px;background:#0d080fd9;border:1px solid #ffffff80;padding:2px 11px;font:bold 18px/1.5 var(--num);white-space:nowrap}
+#keys span.sel{background:var(--lava);color:#260d00;border-color:var(--lava)}
+#say,#result{position:fixed;left:0;right:0;pointer-events:none;opacity:0;text-align:center;text-shadow:0 2px 8px #000}
+#say{top:20%;font-size:21px;font-weight:bold;letter-spacing:.06em;transition:opacity .2s;padding:0 16px}#say.on{opacity:1}.done #say{opacity:0}#mem:not(:empty){margin-top:10px}#say.big{top:34%;font-size:clamp(44px,8vw,84px);letter-spacing:.3em;text-indent:.3em;color:#fff}
+#result{top:25%;padding:12px 16px 14px;background:linear-gradient(90deg,#0d080f00,#0d080fe0 26% 74%,#0d080f00)}#result.on{opacity:1;transition:opacity .12s}
+#result b{display:block;font-size:clamp(36px,5vw,52px);line-height:1.25;letter-spacing:.1em;text-indent:.1em}#result.good b{color:var(--me)}#result.bad b{color:var(--lava)}#result span{font-size:18px}#result em{font:bold 24px/1 var(--num);vertical-align:-1px}
+/* 開始、結算、暫停 */
+#overlay{position:fixed;inset:0;overflow:auto;background:linear-gradient(90deg,#0d080ff5 34%,#0d080f8c 66%,#0d080f40);animation:show .45s}@keyframes show{from{opacity:0}}
+#overlay.end{background:#0d080fe0}
+#box{min-height:100%;max-width:1240px;margin:auto;padding:clamp(24px,5vh,56px) max(5vw,20px);display:grid;grid-template-columns:minmax(0,460px) minmax(0,1fr);gap:clamp(28px,5vw,80px);align-items:center;align-content:center}
+h1{margin:0;font-size:clamp(40px,5vw,60px);line-height:1.12;letter-spacing:.05em}h2{margin:0 0 6px;font-size:18px;letter-spacing:.04em}p{margin:0}.lede{font-size:18px;color:var(--soft);margin:12px 0 26px}.s{font-size:14px;color:var(--soft)}
+button{font-family:inherit;font-size:17px;line-height:1.4;font-weight:bold;color:var(--ink);background:none;border:1px solid #ffffff59;padding:11px 24px;min-height:46px;cursor:pointer;transition:background .15s,border-color .15s}button:hover{background:#ffffff1a}button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button.go{background:var(--lava);border-color:var(--lava);color:#260d00;font-size:19px;padding:13px 40px}button.go:hover{background:#ffab70}button.link{border-color:transparent;font-size:15px;font-weight:normal;color:var(--soft);padding:10px 12px;text-decoration:underline;text-underline-offset:4px}
+.acts{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:20px}
+#modes{display:grid;grid-template-columns:1fr 1fr;border:1px solid #ffffff59}button.mode{border:0;padding:12px 16px;text-align:left;font-size:19px;background:#0d080f99}button.mode+button.mode{border-left:1px solid #ffffff59}button.mode small{display:block;font-size:14px;line-height:1.55;font-weight:normal;color:var(--soft)}
+button.mode.sel{background:#f4eff2;color:#1c1019}button.mode.sel small{color:#5b4a56}
+.how{align-self:end;background:#0d080fcc;padding:20px 24px;max-width:520px;justify-self:end}.how div{padding:11px 0;border-top:1px solid var(--line)}.how div:first-child{border:0;padding-top:0}.how p{font-size:15px;color:#ddd2db}
+.keys{display:flex;flex-wrap:wrap;gap:4px 18px}.how .keys{display:grid;grid-template-columns:auto auto;justify-content:start}.keys span{white-space:nowrap}.keys b,.k{font-family:var(--num);color:var(--ink)}
+.facts{display:grid;grid-template-columns:repeat(3,auto);justify-content:start;gap:4px 32px;margin:22px 0 26px}.facts dt{grid-row:1;font-size:14px;color:var(--soft)}.facts dd{margin:0;font:bold 25px/1.3 var(--num);grid-row:2}
+.big{font-size:20px;font-weight:bold}.big b{font:bold clamp(52px,7vw,78px)/1 var(--num);color:var(--eye);margin:0 10px 0 0}.big b small{font-size:.5em;color:var(--soft);margin-left:4px}
+.sec{padding:18px 0;border-top:1px solid var(--line)}.sec:first-child{border:0;padding-top:0}.sec .pips{margin:12px 0 8px}.key{display:inline-flex;gap:16px}.key i{display:inline-block;width:12px;height:12px;margin-right:6px;border:1.5px solid var(--me)}.key i.bad{background:var(--eye);border-color:var(--eye)}
+.meter{display:grid;grid-template-columns:3em minmax(0,1fr) 11em;gap:12px;align-items:center;padding:5px 0}.meter .t{position:relative;height:12px;background:#ffffff1f}.meter .t i{position:absolute;inset:0 auto 0 0;background:var(--eye)}.meter .t::after{content:'';position:absolute;left:50%;top:-5px;bottom:-5px;width:2px;background:#fff}.meter .n{font-size:15px;white-space:nowrap}
+.hist{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,46px);justify-content:start;width:fit-content;max-width:100%;gap:6px;position:relative;margin:12px 0 6px}.hist div{text-align:center;width:46px;max-width:100%}.hist .c{display:block;position:relative;height:72px;background:#ffffff14}.hist .c i{position:absolute;inset:auto 0 0;background:var(--eye)}.hist::after{content:'';position:absolute;left:0;right:0;top:35px;height:2px;background:#fffc}.hist small{font:13px/1.6 var(--num);color:var(--soft);white-space:nowrap}
+ul{margin:0;padding-left:20px}li{padding:1px 0}
+#pause{position:fixed;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;gap:18px;background:#0d080fd9;cursor:pointer;padding:20px;animation:show .2s}#pause strong{font-size:48px;letter-spacing:.3em;text-indent:.3em;line-height:1.2}#pause .keys{justify-content:center}
+#ask{position:fixed;inset:0;display:grid;place-items:center;background:#0d080fcc;padding:16px;overflow:auto;animation:show .2s}#ask>div{max-width:460px;background:#241823;border-top:3px solid var(--lava);padding:26px 28px}#ask h2{font-size:24px}#ask p{margin:8px 0}
+/* 小視窗和手機 */
+@media(max-width:860px){#overlay{background:linear-gradient(#0d080fb3,#0d080ff2 45%)}#box{grid-template-columns:minmax(0,1fr);gap:26px;align-content:start}.how{justify-self:stretch;max-width:none}.lede{margin-bottom:18px}}
+@media(min-width:861px){body:not(.play):not(.done) canvas{transform:translateX(21%)}}
+@media(max-width:760px){.play.mind #me{bottom:62px}}
+@media(max-width:560px){#ai .pips{display:none}#me{left:16px;bottom:16px}#ai{right:16px;bottom:16px;font-size:13px}#acc b{display:block;margin:0}#hpNum{font-size:30px}#hint{font-size:17px;text-align:left}#round{font-size:14px;flex-direction:column;gap:0}#mindHud{top:62px}#result{top:27%}#result span{font-size:16px}#keys span{font-size:15px;padding:2px 8px}
+.how .keys{grid-template-columns:auto}.hist{gap:3px}.hist small{font-size:11px;letter-spacing:-.04em}.how,#ask>div{padding:18px}.facts{gap:4px 22px}.facts dd{font-size:21px}.meter{grid-template-columns:3em minmax(0,1fr)}.meter .n{grid-column:2}button.mode{padding:10px 12px}}
+@media(max-height:520px){#say{top:26%}#seal{bottom:6px;font-size:12px}#me{bottom:10px}#ai{bottom:10px}#me .bar{margin:4px 0}#hpNum{font-size:26px}#bossHud{top:8px}#mindHud{top:50px}}
+@media(prefers-reduced-motion:reduce){#overlay,#pause,#ask{animation:none}#gl{transition:none}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas><canvas id="fx"></canvas>
+<div id="scrim"></div>
+<div class="hud" id="bossHud"><div class="row">讀心之眼<span id="modeName"></span></div><div class="bar"><i id="bossBar"></i></div></div>
+<div id="mindHud"><div id="timer"><i></i></div><div id="round"><span id="roundNo"></span><span id="hint"></span></div></div>
+<div class="hud" id="me"><div class="row">生命 <span id="hpNum">100</span><span id="hpMax"></span><span id="streak"></span></div><div class="bar"><i class="lag" id="hpLag"></i><i id="hpBar"></i></div><div class="row">反擊充能 <span id="charge"><i></i><i></i><i></i></span></div></div>
+<div class="hud" id="ai"><div id="acc"></div><div id="strip" class="pips"></div></div>
+<div id="say" role="status"></div><div id="result"></div><div class="hud" id="seal"></div>
+<div id="head" hidden><i class="lag" id="headLag"></i><i id="headBar"></i></div>
+<div id="keys" hidden><span>W ↑</span><span>S ↓</span><span>A ←</span><span>D →</span></div>
+<div id="pause" hidden><strong>暫停</strong><button type="button">繼續遊戲</button><p class="s keys"><span><b>P</b> 繼續</span><span><b>M</b> 靜音</span></p></div>
+<div id="overlay"><div id="box">
+<div>
+<h1>讀心哨兵</h1>
+<p class="lede">讀心之眼會記住你的每次選擇，玩得越多，它越了解你。騙過它，才有機會反擊。</p>
+<div id="modes"></div>
+<div class="acts"><button type="button" class="go" id="go">開始遊戲</button><button type="button" class="link" id="clear">清除 AI 記憶</button></div>
+<p class="s" style="margin-top:12px"><span id="mem"></span>兩種難度使用相同的 AI，並共用同一份記憶。</p>
+<p class="s">版本 <!--VER--></p>
+</div>
+<div class="how">
+<div><h2>戰場：閃避火力</h2><p>哨兵會移動包抄，槍口亮起就是即將開火。拾取黃色的能量碎片可強化下一次反擊，綠色的醫療包能恢復生命。</p></div>
+<div><h2>讀心空間：四選一</h2><p>走進一座鐵籠，再關上籠門。讀心之眼在你選擇之前，就已鎖定其中兩座。被它識破會失去生命，騙過它就能發動反擊。</p></div>
+<div><p class="s keys"><span><b>WASD</b>／<b>方向鍵</b> 移動、選擇</span><span><b>空白鍵</b> 衝刺、關上籠門</span><span><b>P</b> 暫停</span><span><b>M</b> 靜音</span></p><p class="s">觸控：拖曳移動，第二指輕點衝刺；點選鐵籠，再點一次關門。</p></div>
+</div>
+</div></div>
+<div id="ask" hidden role="alertdialog" aria-modal="true" aria-labelledby="askT"><div><h2 id="askT">清除 AI 記憶？</h2><p id="askN"></p><p>簡單與困難共用同一份記憶，兩種模式的勝場和識破紀錄也會一併歸零。清除後無法復原，難度設定會保留。</p><div class="acts"><button type="button" id="askNo">保留記憶</button><button type="button" class="go" id="askYes">確定清除</button></div></div></div>
+<!--SCRIPTS-->
+</body>
+</html>

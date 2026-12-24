@@ -71,7 +71,7 @@ class MLP{ // 迷你神經網路 27 → 12 → 4，手寫反向傳播＋經驗�
     for(let k=0;k<4;k++){for(let j=0;j<NH;j++)this.w2[k*NH+j]-=lr*(dz[k]*h[j]+.002*this.w2[k*NH+j]);this.b2[k]-=lr*dz[k]}
     for(let j=0;j<NH;j++){for(let i=0;i<NIN;i++)if(f[i])this.w1[j*NIN+i]-=lr*(dh[j]*f[i]+.002*this.w1[j*NIN+i]);this.b1[j]-=lr*dh[j]}}
   learn(x,a){const f=this.feats(x);this.mem.push([f,a]);if(this.mem.length>200)this.mem.shift();this.train(f,a,.08);for(let i=0;i<12;i++){const m=this.mem[this.rng()*this.mem.length|0];this.train(m[0],m[1],.05)}}}
-const MODELS=[['freq','頻率統計'],['markov','馬可夫鏈'],['self','輸贏反應模型'],['recent','多久沒選過'],['balance','刻意平均偵測'],['airel','反著選偵測'],['seq','序列比對'],['dodge','戰場閃避習慣'],['nn','迷你神經網路'],['meta','反讀心模型']];
+const MODELS=[['freq','頻率統計'],['markov','馬可夫鏈'],['self','輸贏反應模型'],['recent','選擇間隔模型'],['balance','刻意平均偵測'],['airel','反向選擇偵測'],['seq','序列比對'],['dodge','戰場閃避習慣'],['nn','迷你神經網路'],['meta','反讀心模型']];
 const BASE=MODELS.slice(0,-1).map(m=>m[0]);
 // 一開始比較相信需要資料少的模型，之後完全看誰猜得準
 const TRUST={recent:1,self:.6,balance:.3,airel:.2,freq:-.3,markov:-.3,seq:-.5,dodge:-.5,nn:-1,meta:0};
@@ -111,13 +111,13 @@ class Brain{
     this.h.push(a);this.g.push(pred.top[0]);this.hits.push(hit);if(this.h.length>300){this.h.shift();this.g.shift();this.hits.shift()}
     const s=x.dbl?this.stat.two:this.stat.one;s[1]++;if(hit)s[0]++;this.n++}
   habits(){const H=this.h,G=this.g,out=[],n=H.length;if(n<10)return out;const pc=v=>Math.round(v*100)+'%';
-    const c=zeros();H.forEach(a=>c[a]++);const t=order(c)[0];out.push({s:`最常選「${DIRS[t]}」（${pc(c[t]/n)}，平均應該是 25%）`,w:c[t]/n-.25});
+    const c=zeros();H.forEach(a=>c[a]++);const t=order(c)[0];out.push({s:`最常選擇「${DIRS[t]}」，占 ${pc(c[t]/n)}（平均為 25%）`,w:c[t]/n-.25});
     let same=0,opp=0,af=0,sh=0,ho=0;for(let i=1;i<n;i++){if(H[i]===H[i-1])same++;if(rel(G[i-1],H[i])===2)opp++;if(this.hits[i-1]){ho++;if(H[i]!==H[i-1])sh++}}
-    af=same/(n-1);out.push({s:af<.25?`很少連選同一個方向（只有 ${pc(af)}）`:`常常連選同一個方向（${pc(af)}）`,w:Math.abs(af-.25)*1.1});
-    out.push({s:`有 ${pc(opp/(n-1))} 會選 AI 上次猜測的相反方向`,w:opp/(n-1)-.25});
-    if(ho>=5)out.push({s:`被猜中後，${pc(sh/ho)} 會換方向`,w:Math.abs(sh/ho-.75)});
+    af=same/(n-1);out.push({s:af<.25?`很少連續選擇同一方向（${pc(af)}）`:`經常連續選擇同一方向（${pc(af)}）`,w:Math.abs(af-.25)*1.1});
+    out.push({s:`有 ${pc(opp/(n-1))} 的回合，選在 AI 上次預測的對面`,w:opp/(n-1)-.25});
+    if(ho>=5)out.push({s:`被識破後，有 ${pc(sh/ho)} 的機率更換方向`,w:Math.abs(sh/ho-.75)});
     const tr={};for(let i=1;i<n;i++)(tr[H[i-1]]=tr[H[i-1]]||zeros())[H[i]]++;
-    for(const a in tr){const m=sum(tr[a]);if(m<5)continue;const b=order(tr[a])[0];out.push({s:`選「${DIRS[a]}」之後，${pc(tr[a][b]/m)} 會接「${DIRS[b]}」`,w:tr[a][b]/m-.3})}
+    for(const a in tr){const m=sum(tr[a]);if(m<5)continue;const b=order(tr[a])[0];out.push({s:`選「${DIRS[a]}」之後，有 ${pc(tr[a][b]/m)} 接著選「${DIRS[b]}」`,w:tr[a][b]/m-.3})}
     return out.filter(o=>o.w>.08).sort((a,b)=>b.w-a.w).slice(0,3).map(o=>o.s)}
   best(){return MODELS.slice().sort((a,b)=>this.score[b[0]]-this.score[a[0]])[0]}
   toJSON(){const m=this.m;return{v:1,t:{freq:m.freq.t,markov:m.markov.t,self:m.self.t,airel:m.airel.t,recent:m.recent.t,balance:m.balance.t},nn:{w1:m.nn.w1,b1:m.nn.b1,w2:m.nn.w2,b2:m.nn.b2,mem:m.nn.mem},metaT:this.metaT,score:this.score,right:this.right,h:this.h,g:this.g,hits:this.hits,dodge:this.dodge,games:this.games,wins:this.wins,n:this.n,stat:this.stat,log:this.log,modes:this.modes,move:{t:this.move.t,err:this.move.err,n:this.move.n}}}

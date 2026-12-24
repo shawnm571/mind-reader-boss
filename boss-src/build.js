@@ -1,5 +1,5 @@
-// 組成單一 HTML：node src/build.js。模型或音效更新後重跑一次即可
+// 組成單一 HTML：node build.js [ai-dodge-game 資料夾]。模型或音效更新後重跑一次即可
 const fs=require('fs'),path=require('path');const root=path.resolve(process.argv[2]||path.join(__dirname,'..')),src=fs.existsSync(path.join(__dirname,'src'))?path.join(__dirname,'src'):__dirname;
 const list=[[root,'vendor/three/three.min.js'],[root,'js/models3d.js'],[root,'js/audio.js',true],[src,'core.js'],[src,'view3d.js'],[src,'ui.js']];
 const ver=process.argv[4]||new Date(Date.now()+8*36e5).toISOString().slice(5,16).replace('-','/').replace('T',' ');let out='';for(const[d,f,opt]of list){const p=path.join(d,f);if(!fs.existsSync(p)){if(opt){console.log('略過（還沒有）',f);continue}throw Error('缺少 '+p)}out+=`<script>/* ${f} */\n${fs.readFileSync(p,'utf8').replace(/<\/script/gi,'<\\/script')}\n</script>\n`}
-const dest=process.argv[3]||path.join(root,'index.html');fs.writeFileSync(dest,fs.readFileSync(path.join(src,'page.html'),'utf8').replace('<!--VER-->',ver).replace('<!--SCRIPTS-->',()=>out));console.log('完成 版本',ver,dest,(fs.statSync(dest).size/1024).toFixed(0)+' KB');
+const dest=process.argv[3]||path.join(root,'boss.html');fs.writeFileSync(dest,fs.readFileSync(path.join(src,'page.html'),'utf8').replace('<!--VER-->',ver).replace('<!--SCRIPTS-->',()=>out));console.log('完成 版本',ver,dest,(fs.statSync(dest).size/1024).toFixed(0)+' KB');
