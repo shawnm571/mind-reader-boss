@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>讀心哨兵：打魔王</title>
+<meta name="claude:search" content="3D 瀏覽器小遊戲：躲開魔王的子彈，再於岩漿上的四個鐵籠中選一個躲進去，騙過會學習玩家習慣的 AI 並反擊。深色科幻風格，用鍵盤或觸控操作。也可稱為讀心遊戲、打魔王、彈幕閃避、AI 預測遊戲。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:#070a14;color:#e6ecf8;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif}
+canvas{touch-action:none;position:fixed;inset:0;width:100%;height:100%;display:block}
+.hud{position:fixed;pointer-events:none;opacity:0;transition:opacity .25s;text-shadow:0 1px 4px #000}
+.play .hud{opacity:1}
+#bossHud{top:16px;left:50%;width:min(560px,70vw);transform:translateX(-50%);text-align:center;font-size:15px}
+.bar{height:12px;background:#1b1430;border:1px solid #57407f;border-radius:6px;overflow:hidden;margin-top:5px}
+.bar i{display:block;height:100%;width:100%;background:#ff5fd2;transition:width .3s}
+#me{left:20px;bottom:18px;width:290px;font-size:18px;font-weight:bold}#me .bar{height:20px}#me .bar i{background:#5fe88b}#me .bar{border-color:#2f6d7c;background:#0d2430}
+#charge{color:#ffe27a;letter-spacing:3px}#streak{color:#7cf4ff;font-weight:bold;float:right}
+#ai{right:20px;bottom:18px;text-align:right;font-size:15px;line-height:1.6}#ai b{color:#ff8fe0;font-size:18px}#ai small{color:#b4c0d8;font-size:13px}
+#strip{display:flex;gap:4px;justify-content:flex-end;margin-top:4px;min-height:38px}
+#strip i{font-style:normal;width:28px;height:38px;border-radius:5px;text-align:center;line-height:19px;font-weight:bold;background:#174650}#strip i.bad{background:#6a1f44}#strip small{display:block;font-size:12px;line-height:14px;font-weight:normal;color:#e6ecf8}
+.play.mind #ai{opacity:0}
+#head{position:fixed;left:0;top:0;width:74px;height:9px;background:#14101f;border:1px solid #fff;border-radius:5px;pointer-events:none}
+#head i,#me .bar i{position:absolute;left:0;top:0;height:100%;border-radius:4px}#me .bar{position:relative}#head i.lag,#me .bar i.lag{background:#fff!important;transition:width .5s .35s}#head i,#me .bar i{transition:width .1s}
+#head b{position:absolute;left:50%;bottom:10px;font-size:24px;color:#ff5a72;text-shadow:0 0 4px #000,0 2px 3px #000;animation:up .9s forwards}@keyframes up{to{transform:translateY(-38px);opacity:0}}
+#head b.up{color:#6dffa5}#head.hit,#me.hit .bar{animation:hit .45s}@keyframes hit{0%,50%{box-shadow:0 0 0 5px #ff5a72}100%{box-shadow:0 0 0 0 #ff5a7200}}#me.low #hpNum{color:#ff8a9c}
+#scrim{position:fixed;inset:0;pointer-events:none;opacity:0;transition:opacity .3s;background:linear-gradient(rgba(6,4,14,.85),rgba(6,4,14,0) 19%,rgba(6,4,14,0) 88%,rgba(6,4,14,.85))}.play.mind #scrim{opacity:1}
+#say{top:20%;left:0;right:0;text-align:center;font-size:22px;font-weight:bold}.play #say{opacity:0}.play #say.on{opacity:1}#say.big{font-size:64px;color:#ff8fe0;letter-spacing:12px}
+#say,#result{position:fixed;pointer-events:none;opacity:0;text-shadow:0 2px 6px #000}
+#result{left:0;right:0;top:25.5%;text-align:center}.play #result{opacity:0;transition:none}.play #result.on{opacity:1;transition:opacity .12s}
+#result.on::before{content:'';position:absolute;inset:-14px 0;z-index:-1;background:linear-gradient(90deg,transparent,rgba(6,4,14,.86) 28% 72%,transparent)}
+#result b{display:block;font-size:46px;letter-spacing:3px}#result.good b{color:#7cf4ff}#result.bad b{color:#ff6b86}#result span{font-size:18px}
+#round{top:66px;left:0;right:0;text-align:center;font-size:17px}#seal{left:0;right:0;bottom:12px;text-align:center;font-size:13px;color:#c3cde2}
+.play #round,.play #seal{opacity:0}.play.mind #round,.play.mind #seal{opacity:1}
+#keys{position:fixed;inset:0;pointer-events:none}#keys span{position:absolute;left:0;top:0;background:rgba(8,11,24,.8);border:1px solid #7cf4ff;border-radius:7px;padding:3px 11px;font-size:18px;font-weight:bold}
+#keys span.sel{background:#ffe27a;color:#1b1430;border-color:#fff}
+#hint{position:fixed;left:50%;top:118px;transform:translateX(-50%);background:rgba(6,4,14,.82);border-radius:8px;padding:5px 16px;font-size:18px;white-space:nowrap;pointer-events:none}#hint b{color:#ffe27a}
+#timer{position:fixed;left:50%;top:98px;width:300px;height:10px;margin-left:-150px;background:#241a3d;border-radius:5px;overflow:hidden}#timer i{display:block;height:100%;background:#ffe27a}
+#overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,7,16,.72);overflow:auto;padding:16px}
+#box{max-width:600px;margin:auto;background:#0e1326;border:1px solid #33416b;border-radius:14px;padding:26px 34px;line-height:1.7}
+h1{margin:0 0 8px;font-size:32px;color:#7cf4ff}h1.lose{color:#ff8fe0}h2{font-size:17px;margin:14px 0 4px}p{margin:8px 0}ul{margin:4px 0;padding-left:22px}
+.k{display:inline-block;background:#1d2742;border:1px solid #4a5c8c;border-radius:5px;padding:0 8px;line-height:1.5}
+.s{font-size:14px;color:#b4c0d8}table{border-collapse:collapse;width:100%}th,td{text-align:left;padding:4px 8px;border-bottom:1px solid #26314d}th{font-weight:normal;color:#b4c0d8;font-size:14px}
+button{background:#7cf4ff;color:#06222a;border:0;border-radius:8px;padding:11px 26px;font:bold 17px inherit;font-family:inherit;cursor:pointer;margin-top:8px}button.sec{background:none;color:#b4c0d8;font-size:14px;font-weight:normal;text-decoration:underline;padding:8px}
+#modes{display:flex;gap:10px;margin:6px 0}button.mode{flex:1;margin:0;background:#141c36;color:#e8eefc;border:2px solid #33416b;padding:9px 12px;text-align:left}button.mode small{display:block;font-size:13px;font-weight:normal;color:#b4c0d8;margin-top:3px}button.mode.sel{border-color:#7cf4ff;background:#17324a}
+button:focus-visible{outline:3px solid #ffe27a}
+#pause{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,7,16,.7);font-size:28px;cursor:pointer}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas><canvas id="fx"></canvas>
+<div id="scrim"></div>
+<div class="hud" id="bossHud">魔王：讀心之眼（<span id="modeName"></span>）<div class="bar"><i id="bossBar"></i></div></div>
+<div class="hud" id="round"></div>
+<div class="hud" id="me"><span id="streak"></span>生命 <span id="hpNum">100</span><div class="bar"><i class="lag" id="hpLag"></i><i id="hpBar"></i></div>反擊強化 <span id="charge"></span></div>
+<div class="hud" id="ai"><div id="acc"></div><div id="strip"></div></div>
+<div class="hud" id="say"></div><div class="hud" id="result"></div><div class="hud" id="seal"></div>
+<div id="head" hidden><i class="lag" id="headLag"></i><i id="headBar"></i></div>
+<div id="keys" hidden><span>W ↑</span><span>S ↓</span><span>A ←</span><span>D →</span></div>
+<div id="timer" hidden><i></i></div>
+<div id="hint" hidden></div>
+<div id="pause" hidden>暫停中，按 P 或點一下繼續</div>
+<div id="overlay"><div id="box">
+<h1>讀心哨兵：打魔王</h1>
+<p>魔王會學你的習慣。騙過它，才打得倒它。</p>
+<h2>選難度</h2><div id="modes"></div><p class="s">兩種難度的讀心 AI 完全一樣，也共用同一份記憶。</p>
+<button id="go">開始（Enter）</button> <button class="sec" id="clear">清除 AI 的記憶</button>
+<h2>平常：躲子彈</h2>
+<p>小兵會包抄你，也會往你可能去的地方開槍。槍口亮起代表快開火，魔王聚集光球代表要放大招。</p>
+<p><span class="k">W A S D</span> 或 <span class="k">方向鍵</span> 移動，<span class="k">空白鍵</span> 衝刺。撿黃色碎片可以強化下一次反擊。綠色血包可以補血，幾秒後會消失。<span class="s">觸控：拖曳移動，第二根手指點一下衝刺，點兩下籠子關門。</span></p>
+<h2>讀心攻擊：4 個籠子躲 1 個</h2>
+<p>你會被拉進讀心空間。按上下左右走進一個籠子，再按 <span class="k">空白鍵</span> 或 <span class="k">Enter</span> 把門關上，關門前可以換籠子。魔王每次會轟 2 個籠子，而且在你按之前就鎖定了：猜中你就扣血，猜錯就換你反擊。</p>
+<p class="s">時間到了，人在籠子裡會自動關門；沒進籠子就會被擊中。先放開移動鍵再按一次才算選擇。魔王的眼神和籠子外觀都不會透露答案。<span class="k">P</span> 暫停，<span class="k">M</span> 靜音。</p>
+<div class="s" id="mem"></div>
+<div class="s">版本 <!--VER--></div>
+</div></div>
+<!--SCRIPTS-->
+</body>
+</html>

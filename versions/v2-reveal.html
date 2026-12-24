@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>讀心哨兵：同時揭曉版</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#0b0f1a;color:#dfe6f3;font-family:"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif;display:flex;justify-content:center;min-height:100vh}
+#app{display:flex;gap:14px;padding:14px;flex-wrap:wrap;justify-content:center;align-items:flex-start}
+#stage{position:relative}
+canvas#game{display:block;background:#0e1424;border:1px solid #26314d;border-radius:10px;width:720px;max-width:95vw;height:auto;cursor:pointer}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(8,11,20,.88);border-radius:10px;text-align:center;padding:26px}
+#overlay.hide{display:none}
+#overlay h1{margin:0 0 6px;font-size:32px;color:#7cf4ff;letter-spacing:2px}
+#overlay p{line-height:1.7;margin:6px 0;color:#b9c4da}
+.k{display:inline-block;background:#1d2742;border:1px solid #3a4a75;border-radius:5px;padding:0 7px;margin:0 2px;color:#fff}
+button{background:#7cf4ff;color:#06222a;border:0;border-radius:8px;padding:10px 22px;font-size:16px;font-weight:bold;cursor:pointer;margin:8px 6px;font-family:inherit}
+button.sec{background:#2a3555;color:#dfe6f3}
+aside{width:340px;background:#121a2e;border:1px solid #26314d;border-radius:10px;padding:14px;font-size:14px}
+aside h3{margin:12px 0 6px;font-size:14px;color:#8fa3c9;font-weight:normal;border-bottom:1px solid #26314d;padding-bottom:4px}
+aside h3:first-child{margin-top:0}
+table{width:100%;border-collapse:collapse}td{padding:2px 4px}td:last-child{text-align:right;color:#fff}
+.small{font-size:12px;color:#8fa3c9;line-height:1.6}
+#strip{display:flex;flex-wrap:wrap;gap:3px}
+#strip div{width:26px;height:30px;border-radius:4px;font-size:11px;text-align:center;line-height:14px;padding-top:1px}
+#habits div{margin:3px 0;color:#ffd479}
+#big{font-size:16px;line-height:1.5}
+#big b{color:#ff5fd2;font-size:22px}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="stage">
+    <canvas id="game" width="720" height="540"></canvas>
+    <div id="overlay"><div id="ovBox">
+      <h1>讀心哨兵：同時揭曉</h1>
+      <p>每一回合，哨兵會在<b>你按鍵之前</b>先鎖定它要射的位置，並給出一組「封印碼」。<br>倒數結束時，你的位置和 AI 的預測<b>同時揭曉</b>：被猜中就扣血，閃過就得分。</p>
+      <p>倒數期間用 <span class="k">W A S D</span> / <span class="k">方向鍵</span> 選位置，<span class="k">空白鍵</span> 回到中間（不按＝留在中間）<br>也可以直接用滑鼠點五個平台　<span class="k">P</span> 暫停</p>
+      <p class="small">AI 看不到你這一回合的按鍵，只能靠你「過去的選擇」找出習慣。<br>封印碼是預測內容的雜湊值，揭曉時會重新計算給你看，證明它沒有事後偷改。<br>如果你能做到完全隨機，AI 平均只會猜中 20%（5 選 1）——這是數學上限，任何 AI 都一樣。</p>
+      <button id="startBtn">開始（Enter）</button>
+    </div></div>
+  </div>
+  <aside>
+    <h3>上一回合揭曉</h3>
+    <div id="big">還沒開始。</div>
+    <div id="sealInfo" class="small"></div>
+    <h3>AI 猜中率（5 選 1，亂猜＝20%）</h3>
+    <table id="accTable"></table>
+    <canvas id="chart" width="310" height="80" style="width:310px;height:80px;margin-top:6px"></canvas>
+    <div class="small">粉線＝綜合 AI 最近 20 回合猜中率，灰虛線＝亂猜 20%</div>
+    <h3>最近 20 回合（上：你／下：AI 猜）</h3>
+    <div id="strip"></div>
+    <h3>AI 學到的你的習慣</h3>
+    <div id="habits" class="small">還在觀察中…</div>
+    <div class="small" style="margin-top:10px">※ 倒數期間這個面板只會顯示已經揭曉的回合，不會透露這一回合的預測。</div>
+    <div style="margin-top:8px"><button class="sec" id="resetBtn" style="font-size:13px;padding:6px 12px;margin:0">清除 AI 記憶</button></div>
+  </aside>
+</div>
+<script>
+'use strict';
+/* ========= 基本定義 ========= */
+const CH=['中','上','下','左','右'], CH_WORD=['留在中間','往上','往下','往左','往右'], OPP=[0,2,1,4,3];
+const POS=[[0,0],[0,-1],[0,1],[-1,0],[1,0]];
+const sum=a=>a.reduce((s,v)=>s+v,0), norm=a=>{const s=sum(a);return a.map(v=>v/s)}, argmax=a=>a.indexOf(Math.max(...a));
+const rank=p=>[0,1,2,3,4].sort((i,j)=>p[j]-p[i]);
+// 封印用雜湊（cyrb53），把「預測＋隨機鹽」變成一串碼，揭曉時可重算驗證
+function hash(str){let h1=0xdeadbeef,h2=0x41c6ce57;for(let i=0;i<str.length;i++){const c=str.charCodeAt(i);h1=Math.imul(h1^c,2654435761);h2=Math.imul(h2^c,1597334677)}
+  h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909);h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909);
+  const s=((h2>>>0).toString(16).padStart(8,'0')+(h1>>>0).toString(16).padStart(8,'0')).toUpperCase();return s.slice(0,4)+'-'+s.slice(4,8)+'-'+s.slice(8,12)}
+function salt(){return Math.random().toString(36).slice(2,8)}
+
+/* ========= AI 模型（每個都只看「已經發生的回合」） =========
+   ctx = { h: 你過去的選擇（新的在後）, lp: AI 上回合猜什麼, lh: 上回合有沒有猜中, rel: 你上回合和 AI 猜的關係 0無/1相同/2相反/3其他 } */
+class Freq{constructor(){this.c=[1,1,1,1,1]}predict(){return norm(this.c)}update(x,a){this.c[a]++}}
+class Markov{ // 二階馬可夫鏈：看你最近兩回合
+  constructor(){this.c2={};this.c1={}}
+  predict(x){const h=x.h,a1=h.at(-1)??-1,a2=h.at(-2)??-1,r2=this.c2[a2+','+a1]||[0,0,0,0,0],r1=this.c1[a1]||[0,0,0,0,0],n2=sum(r2),n1=sum(r1),l=n2/(n2+2);
+    return norm(r2.map((v,i)=>l*(v+.1)/(n2+.5)+(1-l)*(r1[i]+.2)/(n1+1)))}
+  update(x,a){const h=x.h,a1=h.at(-1)??-1,a2=h.at(-2)??-1,k=a2+','+a1;(this.c2[k]=this.c2[k]||[0,0,0,0,0])[a]++;(this.c1[a1]=this.c1[a1]||[0,0,0,0,0])[a]++}
+}
+class Counter{ // 反制模型：看「你上一步＋AI 上次猜什麼＋有沒有被猜中」，專門學「你會不會反著 AI 走」
+  constructor(){this.c={};this.b={}}
+  key(x){return(x.h.at(-1)??-1)+'|'+x.lp+'|'+(x.lh?1:0)}
+  predict(x){const r=this.c[this.key(x)]||[0,0,0,0,0],r1=this.b[x.lh?1:0]||[0,0,0,0,0];
+    // 用「相對 AI 上次猜測」的方式也統計一次，例如「被猜中後你會換成相反方向」
+    const n=sum(r),l=n/(n+2);return norm(r.map((v,i)=>l*(v+.1)/(n+.5)+(1-l)*this.rel(x,i,r1)))}
+  rel(x,i,r1){if(x.lp<0)return .2;const t=[i===x.lp?1:0,i===OPP[x.lp]&&i!==x.lp?1:0,i!==x.lp&&i!==OPP[x.lp]?1:0];const n=sum(r1)+1.5;
+    return t[0]*(r1[0]+.5)/n+t[1]*(r1[1]+.5)/n+t[2]*(r1[2]+.5)/n/3}
+  update(x,a){const k=this.key(x);(this.c[k]=this.c[k]||[0,0,0,0,0])[a]++;if(x.lp>=0){const b=this.b[x.lh?1:0]=this.b[x.lh?1:0]||[0,0,0];b[a===x.lp?0:a===OPP[x.lp]?1:2]++}}
+}
+class SeqMatch{ // 序列比對：找你過去出現過一樣的「最近 N 步」，看當時下一步選什麼
+  predict(x){const h=x.h,c=[.2,.2,.2,.2,.2];
+    for(let L=Math.min(6,h.length-1);L>=1;L--){let found=0;
+      for(let i=L;i<h.length;i++){let ok=true;for(let j=1;j<=L;j++)if(h[i-j]!==h[h.length-j]){ok=false;break}if(ok){c[h[i]]+=L*L;found++}}
+      if(found>=2)break}
+    return norm(c)}
+  update(){}
+}
+const NIN=24,NH=16;
+function feats(x){const f=new Float32Array(NIN);for(let k=1;k<=3;k++){const a=x.h.at(-k);if(a!=null)f[(k-1)*5+a]=1}if(x.lp>=0)f[15+x.lp]=1;f[20]=x.lh?1:0;if(x.rel)f[20+x.rel]=1;return f}
+class MLP{ // 迷你神經網路 24 → 16 → 5
+  constructor(){const r=n=>Array.from({length:n},()=>(Math.random()*2-1)*.3);this.W1=r(NH*NIN);this.b1=Array(NH).fill(0);this.W2=r(5*NH);this.b2=Array(5).fill(0)}
+  fwd(x){const h=[];for(let j=0;j<NH;j++){let s=this.b1[j];for(let i=0;i<NIN;i++)s+=this.W1[j*NIN+i]*x[i];h.push(Math.tanh(s))}
+    const z=[];for(let k=0;k<5;k++){let s=this.b2[k];for(let j=0;j<NH;j++)s+=this.W2[k*NH+j]*h[j];z.push(s)}const m=Math.max(...z),e=z.map(v=>Math.exp(v-m)),S=sum(e);return{h,p:e.map(v=>v/S)}}
+  predict(x){return this.fwd(feats(x)).p}
+  train(x,y,lr){const{h,p}=this.fwd(x),dz=p.map((v,k)=>v-(k===y?1:0)),dh=[];
+    for(let j=0;j<NH;j++){let s=0;for(let k=0;k<5;k++)s+=dz[k]*this.W2[k*NH+j];dh.push(s*(1-h[j]*h[j]))}
+    for(let k=0;k<5;k++){for(let j=0;j<NH;j++)this.W2[k*NH+j]-=lr*dz[k]*h[j];this.b2[k]-=lr*dz[k]}
+    for(let j=0;j<NH;j++){for(let i=0;i<NIN;i++)if(x[i])this.W1[j*NIN+i]-=lr*dh[j]*x[i];this.b1[j]-=lr*dh[j]}}
+}
+const MODELS=[['freq','頻率統計'],['markov','馬可夫鏈'],['counter','反制模型'],['seq','序列比對'],['nn','迷你神經網路']];
+class Brain{
+  constructor(){this.reset();this.load()}
+  reset(){this.m={freq:new Freq(),markov:new Markov(),counter:new Counter(),seq:new SeqMatch(),nn:new MLP()};this.replay=[];
+    this.hist=[];this.preds=[];this.hitsH=[];this.rec={};for(const[k]of MODELS)this.rec[k]=[];this.rec.ens=[];this.games=0;this.series=[]}
+  ctx(){const n=this.hist.length,lp=n?this.preds[n-1]:-1,a=n?this.hist[n-1]:-1;
+    return{h:this.hist.slice(-40),lp,lh:n?this.hitsH[n-1]:false,rel:n?(a===lp?1:a===OPP[lp]?2:3):0}}
+  acc(k,n=20){const r=this.rec[k].slice(-n);return r.length?sum(r)/r.length:null}
+  predict(x){const parts={};for(const[k]of MODELS)parts[k]=this.m[k].predict(x);
+    if(this.hist.length<3)return{p:parts.freq.map((v,i)=>v+Math.random()*1e-3),parts};
+    const w={};for(const[k]of MODELS)w[k]=Math.exp(12*(this.acc(k)??.2));const W=sum(Object.values(w)),p=[0,0,0,0,0];
+    for(const[k]of MODELS)for(let i=0;i<5;i++)p[i]+=parts[k][i]*w[k]/W;
+    return{p:p.map(v=>v+Math.random()*1e-4),parts}} // 極小的隨機數只用來打破平手
+  learn(x,pred,a,top1,hit){
+    for(const[k]of MODELS)this.rec[k].push(argmax(pred.parts[k])===a?1:0);this.rec.ens.push(top1===a?1:0);
+    for(const k in this.rec)if(this.rec[k].length>400)this.rec[k].shift();
+    this.m.freq.update(x,a);this.m.markov.update(x,a);this.m.counter.update(x,a);
+    const f=feats(x);this.m.nn.train(f,a,.1);this.replay.push([f,a]);if(this.replay.length>300)this.replay.shift();
+    for(let i=0;i<6;i++){const r=this.replay[Math.random()*this.replay.length|0];this.m.nn.train(r[0],r[1],.05)}
+    this.hist.push(a);this.preds.push(top1);this.hitsH.push(hit);if(this.hist.length>400){this.hist.shift();this.preds.shift();this.hitsH.shift()}
+    this.series.push(this.acc('ens'));if(this.series.length>150)this.series.shift()}
+  habits(){const H=this.hist,P=this.preds,out=[];if(H.length<8)return out;
+    let rep=0,n=0;for(let i=1;i<H.length;i++){n++;if(H[i]===H[i-1])rep++}out.push({s:`你有 ${Math.round(rep/n*100)}% 的回合會重複上一回合的位置`,w:Math.abs(rep/n-.2)});
+    let sh=0,hs=0,opp=0,on=0;for(let i=1;i<H.length;i++){if(this.hitsH[i-1]){hs++;if(H[i]!==H[i-1])sh++}if(P[i-1]!=null&&P[i-1]!==0){on++;if(H[i]===OPP[P[i-1]])opp++}}
+    if(hs>=3)out.push({s:`被猜中之後，你有 ${Math.round(sh/hs*100)}% 會換位置`,w:Math.abs(sh/hs-.8)});
+    if(on>=5)out.push({s:`你有 ${Math.round(opp/on*100)}% 會選 AI 上回合猜的「相反方向」`,w:Math.abs(opp/on-.2)});
+    const c=[0,0,0,0,0];H.forEach(a=>c[a]++);const t=argmax(c);out.push({s:`你最常選「${CH_WORD[t]}」（${Math.round(c[t]/H.length*100)}%）`,w:c[t]/H.length-.2});
+    const tr={};for(let i=1;i<H.length;i++){(tr[H[i-1]]=tr[H[i-1]]||[0,0,0,0,0])[H[i]]++}
+    for(const a in tr){const r=tr[a],m=sum(r);if(m<5)continue;const b=argmax(r);if(r[b]/m>.45)out.push({s:`「${CH_WORD[a]}」之後，你有 ${Math.round(r[b]/m*100)}% 會${CH_WORD[b]}`,w:r[b]/m-.2})}
+    return out.sort((a,b)=>b.w-a.w).slice(0,4).map(o=>o.s)}
+  save(){try{localStorage.setItem('mindReveal1',JSON.stringify({f:this.m.freq.c,mk:[this.m.markov.c1,this.m.markov.c2],ct:[this.m.counter.c,this.m.counter.b],nn:[this.m.nn.W1,this.m.nn.b1,this.m.nn.W2,this.m.nn.b2],h:[this.hist,this.preds,this.hitsH],r:this.rec,g:this.games,s:this.series}))}catch(e){}}
+  load(){try{const d=JSON.parse(localStorage.getItem('mindReveal1'));if(!d)return;this.m.freq.c=d.f;[this.m.markov.c1,this.m.markov.c2]=d.mk;[this.m.counter.c,this.m.counter.b]=d.ct;
+    [this.m.nn.W1,this.m.nn.b1,this.m.nn.W2,this.m.nn.b2]=d.nn;[this.hist,this.preds,this.hitsH]=d.h;this.rec=d.r;this.games=d.g;this.series=d.s}catch(e){}}
+}
+const brain=new Brain();
+
+/* ========= 遊戲流程 ========= */
+const cv=document.getElementById('game'),g=cv.getContext('2d'),W=720,H=540,CX=360,CY=300,GAP=125,PR=44;
+const padXY=i=>({x:CX+POS[i][0]*GAP,y:CY+POS[i][1]*GAP});
+const MAXHP=5;
+let state='menu',G=null,R=null,phaseT=0,last=performance.now();
+const chooseTime=n=>Math.max(.9,2.2-.05*n);
+const isDouble=n=>n>=16; // 第 16 回合起：AI 同時射它最有把握的兩個位置
+function newGame(){G={round:0,hp:MAXHP,score:0,gRec:[],parts:[]};brain.games++;nextRound()}
+function nextRound(){G.round++;const x=brain.ctx(),pred=brain.predict(x),rk=rank(pred.p),s=salt();
+  R={n:G.round,x,pred,top1:rk[0],top2:rk[1],dbl:isDouble(G.round),salt:s,choice:0,pressed:false,T:chooseTime(G.round)};
+  R.sealText=CH[R.top1]+(R.dbl?'+'+CH[R.top2]:'')+'#'+s;R.seal=hash(R.sealText); // 在讀取任何按鍵之前就封印
+  state='choose';phaseT=0}
+function choose(i){if(state!=='choose')return;R.choice=i;R.pressed=true;beep(520,.04,.03)}
+function resolve(){const a=R.choice,hit=a===R.top1||(R.dbl&&a===R.top2);R.hit=hit;
+  brain.learn(R.x,R.pred,a,R.top1,a===R.top1);G.gRec.push(a===R.top1?1:0);
+  if(hit){G.hp--;beep(150,.3,.08);const p=padXY(a);for(let i=0;i<26;i++)G.parts.push({x:p.x,y:p.y,vx:(Math.random()-.5)*360,vy:(Math.random()-.5)*360,life:.8})}
+  else{G.score++;beep(880,.08,.03)}
+  R.verify=hash(R.sealText)===R.seal;state='reveal';phaseT=0;panel();if(G.hp<=0)setTimeout(gameOver,1300)}
+function update(dt){if(state==='choose'){phaseT+=dt;if(phaseT>=R.T)resolve()}else if(state==='reveal'){phaseT+=dt;if(phaseT>1.5&&G.hp>0)nextRound()}
+  if(G)for(const q of G.parts){q.x+=q.vx*dt;q.y+=q.vy*dt;q.life-=dt}if(G)G.parts=G.parts.filter(q=>q.life>0)}
+function draw(){g.fillStyle='#0e1424';g.fillRect(0,0,W,H);g.strokeStyle='#162039';for(let x=0;x<=W;x+=40){g.beginPath();g.moveTo(x,0);g.lineTo(x,H);g.stroke()}for(let y=0;y<=H;y+=40){g.beginPath();g.moveTo(0,y);g.lineTo(W,y);g.stroke()}
+  if(!G||!R)return;const rev=state==='reveal'||state==='over';
+  // 哨兵
+  g.save();g.translate(CX,52);g.rotate(performance.now()/500);g.fillStyle=rev&&R.hit?'#ff6b6b':'#ffb347';g.beginPath();for(let k=0;k<4;k++){const a=k*Math.PI/2;g.lineTo(Math.cos(a)*18,Math.sin(a)*18);g.lineTo(Math.cos(a+.785)*7,Math.sin(a+.785)*7)}g.fill();g.restore();
+  // 平台
+  for(let i=0;i<5;i++){const p=padXY(i),tgt=rev&&(i===R.top1||(R.dbl&&i===R.top2));g.fillStyle=tgt?'rgba(255,95,210,.25)':'#16203a';g.strokeStyle=tgt?'#ff5fd2':'#2c3a62';g.lineWidth=tgt?3:2;
+    g.beginPath();g.arc(p.x,p.y,PR,0,7);g.fill();g.stroke();g.fillStyle='#4f5f88';g.font='14px sans-serif';g.textAlign='center';g.fillText(CH[i],p.x,p.y+PR+18)}
+  // 揭曉：雷射
+  if(rev){const k=Math.min(1,phaseT/.25);for(const i of R.dbl?[R.top1,R.top2]:[R.top1]){const p=padXY(i);g.strokeStyle=`rgba(255,95,210,${1-Math.max(0,phaseT-.6)})`;g.lineWidth=6;g.beginPath();g.moveTo(CX,52);g.lineTo(CX+(p.x-CX)*k,52+(p.y-52)*k);g.stroke()}}
+  // 玩家
+  const pp=padXY(R.choice);if(!(rev&&R.hit&&Math.floor(phaseT*12)%2)){g.shadowColor='#7cf4ff';g.shadowBlur=20;g.fillStyle='#7cf4ff';g.beginPath();g.arc(pp.x,pp.y,16,0,7);g.fill();g.shadowBlur=0}
+  for(const q of G.parts){g.fillStyle='#ff6b6b';g.globalAlpha=Math.max(0,q.life);g.fillRect(q.x-2,q.y-2,4,4)}g.globalAlpha=1;
+  // 上方資訊
+  g.textAlign='left';g.fillStyle='#fff';g.font='16px sans-serif';g.fillText('❤'.repeat(Math.max(0,G.hp))+'♡'.repeat(MAXHP-Math.max(0,G.hp))+'　閃過 '+G.score+' 次　第 '+R.n+' 回合',16,30);
+  g.textAlign='right';g.fillStyle='#ffd479';g.font='13px monospace';g.fillText('🔒 AI 已鎖定　封印碼 '+R.seal,W-16,30);
+  if(R.dbl){g.fillStyle='#ff5fd2';g.font='bold 13px sans-serif';g.fillText('雙發模式：AI 射它最有把握的兩個位置',W-16,50)}
+  g.textAlign='center';
+  if(state==='choose'){const left=Math.max(0,R.T-phaseT);g.fillStyle='#26314d';g.fillRect(CX-150,H-40,300,10);g.fillStyle=left<.4?'#ff6b6b':'#7cf4ff';g.fillRect(CX-150,H-40,300*left/R.T,10);
+    g.fillStyle='#dfe6f3';g.font='15px sans-serif';g.fillText(R.pressed?'已選：'+CH_WORD[R.choice]+'（還能改）':'選一個位置！',CX,H-50)}
+  if(rev){g.font='bold 30px sans-serif';g.fillStyle=R.hit?'#ff6b6b':'#7cf4ff';g.fillText(R.hit?'被看穿了！':'閃過！',CX,H-50);
+    g.font='14px sans-serif';g.fillStyle='#b9c4da';g.fillText(`你：${CH_WORD[R.choice]}　AI 猜：${CH_WORD[R.top1]}${R.dbl?'＋'+CH_WORD[R.top2]:''}`,CX,H-22)}
+  g.textAlign='left'}
+/* ========= 面板（只顯示已揭曉的資訊） ========= */
+const $=id=>document.getElementById(id),pct=v=>v==null?'—':Math.round(v*100)+'%';
+function panel(){
+  if(R&&(state==='reveal'||state==='over')){$('big').innerHTML=`你選 <b style="color:#7cf4ff">${CH_WORD[R.choice]}</b>，AI 猜 <b>${CH_WORD[R.top1]}</b>（它當時的把握 ${Math.round(R.pred.p[R.top1]*100)}%）${R.dbl?'<br>第二發：'+CH_WORD[R.top2]:''}`;
+    $('sealInfo').innerHTML=`封印內容「${R.sealText}」重新計算 → ${hash(R.sealText)}　${R.verify?'<span style="color:#7cf4ff">✓ 和開局的封印碼一致，AI 沒有偷改</span>':'✗ 不一致'}`}
+  const all=G?G.gRec:[];
+  $('accTable').innerHTML=`<tr><td>亂猜（基準）</td><td>20%</td></tr>`+MODELS.map(([k,n])=>`<tr><td>${n}</td><td>${pct(brain.acc(k))}</td></tr>`).join('')+
+    `<tr><td><b style="color:#ff5fd2">綜合 AI（最近 20 回合）</b></td><td>${pct(brain.acc('ens'))}</td></tr><tr><td>這一局整體</td><td>${all.length?pct(sum(all)/all.length)+'（'+sum(all)+'/'+all.length+'）':'—'}</td></tr>`;
+  const c=$('chart').getContext('2d');c.clearRect(0,0,310,80);c.strokeStyle='#26314d';c.strokeRect(.5,.5,309,79);c.setLineDash([4,4]);c.strokeStyle='#6b7896';c.beginPath();c.moveTo(0,78-.2*76);c.lineTo(310,78-.2*76);c.stroke();c.setLineDash([]);
+  const se=brain.series.filter(v=>v!=null);if(se.length>1){c.strokeStyle='#ff5fd2';c.lineWidth=2;c.beginPath();se.forEach((v,i)=>{const x=i/(se.length-1)*308+1,y=78-v*76;i?c.lineTo(x,y):c.moveTo(x,y)});c.stroke()}
+  c.fillStyle='#8fa3c9';c.font='10px sans-serif';c.fillText('100%',3,11);c.fillText('0%',3,76);
+  const H=brain.hist.slice(-20),P=brain.preds.slice(-20);$('strip').innerHTML=H.map((a,i)=>`<div style="background:${a===P[i]?'#5a2440':'#173a40'}">${CH[a]}<br>${CH[P[i]]}</div>`).join('');
+  const hb=brain.habits();$('habits').innerHTML=hb.length?hb.map(s=>'<div>• '+s+'</div>').join(''):'還在觀察中…（至少要 8 回合）'}
+/* ========= 其他 ========= */
+let actx=null;function beep(f,d,v){try{actx=actx||new AudioContext();const o=actx.createOscillator(),gn=actx.createGain();o.frequency.value=f;gn.gain.value=v;gn.gain.exponentialRampToValueAtTime(.0001,actx.currentTime+d);o.connect(gn).connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch(e){}}
+function start(){$('overlay').classList.add('hide');newGame();panel()}
+function gameOver(){state='over';brain.save();const a=G.gRec,acc=a.length?sum(a)/a.length:0,hb=brain.habits();
+  let best=MODELS[0];for(const m of MODELS)if((brain.acc(m[0],a.length)??0)>(brain.acc(best[0],a.length)??0))best=m;
+  $('ovBox').innerHTML=`<h1>被擊落了！</h1><p>撐了 <b>${G.round}</b> 回合，閃過 <b>${G.score}</b> 次</p>
+  <p>AI 第一順位猜中你 <b style="color:#ff5fd2">${Math.round(acc*100)}%</b>（${sum(a)}/${a.length}），亂猜只有 20%<br>這局最會猜你的模型：<b>${best[1]}</b></p>
+  ${hb.length?'<p style="color:#ffd479">AI 看穿的習慣：<br>'+hb.join('<br>')+'</p>':''}
+  <p class="small">AI 會記住你。下一局試著打破這些習慣！</p><button id="againBtn">再玩一次（Enter）</button>`;$('overlay').classList.remove('hide');$('againBtn').onclick=start}
+let paused=false;
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if([' ','arrowup','arrowdown','arrowleft','arrowright'].includes(k))e.preventDefault();
+  if(k==='enter'&&(state==='menu'||state==='over'))return start();
+  if(k==='p'&&(state==='choose'||state==='reveal')){paused=!paused;return}
+  const map={w:1,arrowup:1,s:2,arrowdown:2,a:3,arrowleft:3,d:4,arrowright:4,' ':0};if(k in map&&!paused)choose(map[k])});
+cv.addEventListener('pointerdown',e=>{const r=cv.getBoundingClientRect(),x=(e.clientX-r.left)*W/r.width,y=(e.clientY-r.top)*H/r.height;for(let i=0;i<5;i++){const p=padXY(i);if(Math.hypot(x-p.x,y-p.y)<PR+10)choose(i)}});
+$('startBtn').onclick=start;
+$('resetBtn').onclick=()=>{if(!confirm('確定要清除 AI 學到的所有記憶嗎？'))return;try{localStorage.removeItem('mindReveal1')}catch(e){}brain.reset();panel()};
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(!paused)update(dt);draw();if(paused){g.fillStyle='rgba(0,0,0,.5)';g.fillRect(0,0,W,H);g.fillStyle='#fff';g.font='28px sans-serif';g.textAlign='center';g.fillText('暫停（按 P 繼續）',CX,CY);g.textAlign='left'}requestAnimationFrame(loop)}
+panel();requestAnimationFrame(loop);
+// 自動測試用：模擬一回合（不經過動畫），回傳是否猜中
+window.__rev={brain,simRound(choiceFn){const x=brain.ctx(),pred=brain.predict(x),top1=rank(pred.p)[0],a=choiceFn(brain.hist,brain.preds,brain.hitsH);brain.learn(x,pred,a,top1,a===top1);return a===top1}};
+</script>
+</body>
+</html>
